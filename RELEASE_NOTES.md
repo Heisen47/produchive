@@ -2,6 +2,19 @@
 
 ---
 
+## Produchive v3.3.4
+
+Dashboard and Insights now calculate productivity ratings from the same tracked-time breakdown, with improved recognition of goal-related work and browser distractions.
+
+### Productivity Ratings & Insights
+
+- **One scoring formula.** Productive time gets full credit, neutral time gets half credit, and distracting time gets zero credit. The rating and verdict use the same totals shown in the report, including activity outside the AI summary.
+- **More accurate browser classification.** Unfamiliar sites start out neutral, and goal matches can identify work in tabs the app would otherwise treat as ambiguous. A work tab about steam turbines can match a maintenance goal, while a YouTube reaction video no longer gets study credit just because its title includes “React.”
+- **AI coaching.** AI can help classify ambiguous activity and suggest next steps. The app calculates the rating from tracked time and keeps established classifications for known work and distractions.
+- **Existing reports.** Select **Regenerate** in Insights to apply the updated scoring to a previous day or week with recorded activity.
+
+---
+
 ## Produchive v3.3.3
 
 Productivity Modes release: added customizable Focus, Relax, Deep Work, Study, Meeting, and Creative Flow modes with one-click distracting app blocking, local-first storage, optional auto-relax session timers, and a refreshed glassmorphic UI.

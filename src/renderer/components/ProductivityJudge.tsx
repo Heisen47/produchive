@@ -29,7 +29,6 @@ import { InsightsDayPicker } from './InsightsDayPicker';
 import { CategoryLists, TimeSplitBar } from './InsightsTimeBreakdown';
 import { TrackedActivitiesModal } from './TrackedActivitiesModal';
 import confetti from 'canvas-confetti';
-import { withoutGoogleDataFor } from '../lib/googleDataPolicy';
 
 interface ProductivityJudgeProps {
     engine: any;
@@ -106,10 +105,8 @@ export const ProductivityJudge = ({ engine, modelLabel, onNavigate }: Productivi
     );
     const plannedTitles = plannedItems.map((r) => r.title.trim()).filter(Boolean);
     // Legacy goals only ever describe today
-    const effectiveGoals = plannedTitles.length > 0 ? plannedTitles : rangeIncludes(range, todayStr) ? goals : [];
-    // Goals sent to the AI: Google Calendar titles only reach on-device models (Limited Use)
-    const aiPlannedTitles = withoutGoogleDataFor(plannedItems, engine).map((r) => r.title.trim()).filter(Boolean);
-    const aiGoals = aiPlannedTitles.length > 0 ? aiPlannedTitles : rangeIncludes(range, todayStr) ? goals : [];
+    const rangeGoals = rangeIncludes(range, todayStr) ? goals : [];
+    const effectiveGoals = [...plannedTitles, ...rangeGoals];
 
     const rangeFocusSessions = focusSessionsInRange(focusSessions, range);
     const rangeFocusSeconds = rangeFocusSessions.reduce((s: number, f: any) => s + (f.durationSeconds || 0), 0);
@@ -155,7 +152,7 @@ export const ProductivityJudge = ({ engine, modelLabel, onNavigate }: Productivi
             const result = await generateProductivityAnalysis({
                 activities: rangeActivities,
                 routines,
-                goals: aiGoals,
+                goals: rangeGoals,
                 selectedRole,
                 customPrompt,
                 focusSessions: rangeFocusSessions,
@@ -169,7 +166,7 @@ export const ProductivityJudge = ({ engine, modelLabel, onNavigate }: Productivi
                 modelName: result.usedModel ? modelLabel || result.modelName : 'Quick estimate',
                 rangeStart: range.start,
                 rangeEnd: range.end,
-                breakdown: compactBreakdown(summarizeActivities(rangeActivities, result.categorization, effectiveGoals)),
+                breakdown: compactBreakdown(result.breakdown),
                 focusSeconds: rangeFocusSeconds,
                 plannedTaskCount: plannedTitles.length,
             };
@@ -386,7 +383,7 @@ export const ProductivityJudge = ({ engine, modelLabel, onNavigate }: Productivi
                             <CalendarCheck size={15} aria-hidden="true" />
                             {effectiveGoals.length > 0
                                 ? `Scored against ${effectiveGoals.length} planned ${effectiveGoals.length === 1 ? 'task' : 'tasks'}: ${effectiveGoals.slice(0, 3).join(', ')}${effectiveGoals.length > 3 ? '…' : ''}`
-                                : `No tasks planned for this ${periodNoun}, so it's scored against general habits for a ${selectedRole || 'student'}.`}
+                                : `No tasks planned for this ${periodNoun}. The score reflects how your tracked time was classified.`}
                         </span>
                         {onNavigate && (
                             <button type="button" onClick={() => onNavigate('routine')} className={`font-medium text-[color:var(--insights-link)] hover:underline cursor-pointer rounded ${focusRing}`}>

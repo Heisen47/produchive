@@ -11,6 +11,22 @@ import {
 } from '../renderer/lib/productivityAnalysisService';
 import { DEFAULT_PROMPT, buildSystemPrompt } from '../renderer/lib/ai';
 
+const browserActivity = (title: string, minutes = 60) => ({
+    title,
+    owner: { name: 'Google Chrome' },
+    duration: minutes * 60_000,
+});
+
+const coachingEngine = (response: object) => ({
+    chat: {
+        completions: {
+            create: vi.fn().mockResolvedValue({
+                choices: [{ message: { content: JSON.stringify(response) } }],
+            }),
+        },
+    },
+});
+
 describe('productivityAnalysisService', () => {
     it('throws error if activities list is empty', async () => {
         await expect(
@@ -53,6 +69,83 @@ describe('productivityAnalysisService', () => {
         expect(twitter.displayName).toContain('X');
     });
 
+    it('treats unfamiliar sites as neutral and recognizes explicit work context', async () => {
+        const game = await generateProductivityAnalysis({
+            activities: [browserActivity('https://puzzlearcade.example/daily')],
+        });
+        expect(game.verdict).toBe('neutral');
+        expect(game.breakdown.neutralMs).toBe(60 * 60_000);
+
+        const work = await generateProductivityAnalysis({
+            activities: [browserActivity('Steam Turbine Maintenance Plan - Google Chrome')],
+            goals: ['Draft Steam Turbine Maintenance Plan'],
+            routines: [
+                { dateStr: '2026-12-13', title: 'Review estimates', category: 'writing', durationMinutes: 30 },
+            ],
+            range: { start: '2026-12-13', end: '2026-12-13' },
+        });
+        expect(work.rating).toBe(10);
+        expect(work.breakdown.productiveMs).toBe(60 * 60_000);
+    });
+
+    it('uses platform names in platform positions and keeps reaction videos distracting', () => {
+        const tab = (title: string) => extractActivityIdentity('Google Chrome', title);
+        expect(tab('I React to Funny Cat Videos - YouTube - Google Chrome').isDistracting).toBe(true);
+        expect(tab('Quarterly Reddit Campaign Brief - Google Docs - Google Chrome').isProductive).toBe(true);
+        expect(tab('https://www.reddit.com/r/funny').isDistracting).toBe(true);
+        expect(tab('https://reddit.com.example.org/r/funny').isDistracting).toBe(false);
+        expect(tab('https://docs.google.com/document/d/example').category).toBe('writing');
+        expect(tab('Thermodynamics reference.pdf - Google Chrome').category).toBe('study');
+    });
+
+    it('keeps known distraction time even when AI attempts to relabel it and return a high score', async () => {
+        const activities = [browserActivity('r/funny - Reddit - Google Chrome')];
+        const engine = coachingEngine({
+            rating: 9,
+            verdict: 'productive',
+            categorization: { productive: ['activity-1'] },
+        });
+        const report = await generateProductivityAnalysis({ activities, engine });
+        expect(report.rating).toBe(1);
+        expect(report.verdict).toBe('unproductive');
+        expect(report.breakdown.distractingMs).toBe(60 * 60_000);
+        expect(report.breakdown).toEqual((await generateProductivityAnalysis({ activities })).breakdown);
+    });
+
+    it('counts model classifications for ambiguous activity and includes time outside the prompt', async () => {
+        const activities = [
+            browserActivity('Q4 Vendor Reconciliation', 20),
+            ...Array.from({ length: 14 }, (_, i) => browserActivity(`Open question ${i}`, 2)),
+            browserActivity('Funny Cats - YouTube', 1),
+        ];
+        const engine = coachingEngine({
+            categorization: {
+                productive: ['activity-1', 'activity-2', 'activity-16'],
+                distracting: ['activity-2'],
+            },
+        });
+        const report = await generateProductivityAnalysis({ activities, engine });
+        expect(report.usedModel).toBe(true);
+        expect(report.breakdown).toMatchObject({
+            totalMs: 49 * 60_000,
+            productiveMs: 20 * 60_000,
+            neutralMs: 28 * 60_000,
+            distractingMs: 60_000,
+        });
+        expect(report.rating).toBe(7);
+        expect(report.categorization.productive).toEqual(['Web: Q4 Vendor Reconciliation']);
+        expect(engine.chat.completions.create.mock.calls[0][0].messages[1].content).not.toContain('Funny Cats');
+    });
+
+    it('uses the built-in rating when the model only returns a rating', async () => {
+        const report = await generateProductivityAnalysis({
+            activities: [browserActivity('r/funny - Reddit')],
+            engine: coachingEngine({ rating: 100 }),
+        });
+        expect(report.rating).toBe(1);
+        expect(report.usedModel).toBe(false);
+    });
+
     it('severely penalizes 90 mins on YouTube entertainment and gives low rating (<= 4)', async () => {
         const activities = [
             {
@@ -76,7 +169,7 @@ describe('productivityAnalysisService', () => {
         expect(report).toBeDefined();
         expect(report.rating).toBeLessThanOrEqual(4);
         expect(report.verdict).toBe('unproductive');
-        expect(report.explanation).toContain('Most of your time went to');
+        expect(report.explanation).toContain('1h 30m distracting');
         expect(report.categorization.distracting.some((d) => d.includes('YouTube'))).toBe(true);
         expect(report.categorization.productive.some((p) => p.includes('Antigravity IDE'))).toBe(true);
     });
@@ -109,7 +202,7 @@ describe('productivityAnalysisService', () => {
         expect(report.categorization.distracting.length).toBe(0);
     });
 
-    it('uses engine completions when engine is provided and handles valid JSON', async () => {
+    it('uses model coaching and calculates its own score and explanation', async () => {
         const mockEngine = {
             chat: {
                 completions: {
@@ -150,10 +243,11 @@ describe('productivityAnalysisService', () => {
         });
 
         expect(mockEngine.chat.completions.create).toHaveBeenCalled();
-        expect(report.rating).toBe(9);
+        expect(report.rating).toBe(10);
         expect(report.verdict).toBe('productive');
-        expect(report.explanation).toBe('Excellent deep work in development tools.');
-        expect(report.categorization.productive).toContain('VS Code: main.ts');
+        expect(report.explanation).toContain('1m productive');
+        expect(report.tips).toEqual(['Take short breaks to stay fresh.']);
+        expect(report.categorization.productive).toEqual(['VS Code: main.ts - produchive']);
     });
 
     it('gracefully falls back to heuristic if engine fails', async () => {
@@ -259,7 +353,7 @@ describe('productivityAnalysisService', () => {
         expect(report.verdict).toBe('productive');
         expect(report.explanation).not.toContain('apiKey=');
         expect(report.explanation).not.toContain('auth/handler');
-        expect(report.explanation).toContain('fastprep.io');
+        expect(report.explanation).toContain('45m productive');
         expect(report.categorization.distracting.length).toBe(0);
         expect(report.categorization.productive).toContain('fastprep.io');
     });

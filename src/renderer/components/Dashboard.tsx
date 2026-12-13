@@ -24,6 +24,7 @@ import { useTheme } from './ThemeProvider';
 import { analyticsService, websocketService } from '../lib/services';
 import { submitActivityFeedback, inferActivityDetails } from '../lib/activityAutoTracker';
 import { generateProductivityAnalysis, ProductivityAnalysis } from '../lib/productivityAnalysisService';
+import { compactBreakdown } from '../lib/insightsReport';
 import { AIAnalysisModal } from './AIAnalysisModal';
 
 import { TotoroBg } from './TotoroBg';
@@ -248,7 +249,7 @@ export const Dashboard = ({
             await delay(400);
 
             setAiReport(report);
-            addRating(report);
+            addRating({ ...report, breakdown: compactBreakdown(report.breakdown) });
             toast.success(`AI Analysis ready: ${report.rating}/10 (${report.verdict})`);
         } catch (err) {
             console.error('[Dashboard] AI Analysis failed:', err);

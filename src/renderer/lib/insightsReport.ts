@@ -29,7 +29,6 @@ export interface StoredReport extends ProductivityAnalysis {
     id?: string;
     rangeStart?: string;
     rangeEnd?: string;
-    breakdown?: ActivityBreakdown;
     focusSeconds?: number;
     plannedTaskCount?: number;
 }
